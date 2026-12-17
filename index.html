@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gerador de Documentos</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  :root { --azul:#1a4d8f; --azul2:#143d72; --cinza:#52606d; --borda:#d9e0e6; --fundo:#f3f5f8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", Arial, sans-serif; background:var(--fundo); color:#1f2933; }
+  header { background:var(--azul); color:#fff; padding:14px 20px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  header button { background:#fff; color:var(--azul); border:0; border-radius:6px; padding:8px 14px; font-weight:600; cursor:pointer; }
+  header .sec { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.6); }
+  main { max-width:760px; margin:0 auto; padding:18px 14px 40px; }
+  .card { background:#fff; border-radius:10px; padding:18px; margin-bottom:16px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .card h2 { font-size:15px; margin:0 0 12px; color:var(--azul2); }
+  label { display:block; font-size:13px; font-weight:600; margin:12px 0 6px; }
+  select, textarea, input { width:100%; padding:10px; font-size:15px; border:1px solid var(--borda); border-radius:6px; font-family:inherit; }
+  textarea { min-height:70px; resize:vertical; }
+  .btn { display:inline-block; padding:10px 14px; border-radius:6px; border:1px solid var(--azul); background:#fff; color:var(--azul); font-size:14px; font-weight:600; cursor:pointer; text-decoration:none; margin:6px 6px 0 0; }
+  .btn.principal { width:100%; margin:16px 0 0; padding:13px; background:var(--azul); color:#fff; font-size:15px; }
+  .btn:disabled { opacity:.5; cursor:wait; }
+  .status { font-size:13px; color:var(--cinza); margin:0 0 12px; }
+  .resultado { display:none; }
+  .resultado.erro .numero { color:#b42318; }
+  .numero { font-size:30px; font-weight:700; margin:2px 0 6px; color:var(--azul2); }
+  .msg-erro { background:#fdecea; border:1px solid #f5c2c0; color:#8a1c12; padding:10px; border-radius:6px; margin-top:10px; font-size:14px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 5px; border-bottom:1px solid #eef0f2; vertical-align:top; }
+  th { color:var(--cinza); font-weight:600; }
+  td.n { white-space:nowrap; font-weight:600; }
+  .oculto { display:none !important; }
+  .dica { font-size:12px; color:var(--cinza); margin-top:6px; }
+  #telaLogin { text-align:center; padding:40px 18px; }
+  #telaLogin p { color:var(--cinza); }
+</style>
+</head>
+<body>
+<header>
+  <h1>📄 Gerador de Documentos</h1>
+  <button id="btConfig" class="sec oculto" onclick="mostrarConfig(true)">⚙ Planilha</button>
+  <button id="btSair" class="sec oculto" onclick="sair()">Sair</button>
+</header>
+
+<main>
+  <!-- LOGIN -->
+  <div id="telaLogin" class="card">
+    <h2>Entre com a sua conta Google</h2>
+    <p>Os dados ficam na sua planilha do Google Drive. Ninguém acessa nada sem o seu login.</p>
+    <button class="btn principal" style="max-width:320px" onclick="entrar()">Entrar com Google</button>
+    <div id="erroLogin" class="msg-erro oculto"></div>
+  </div>
+
+  <!-- CONFIGURAÇÃO DA PLANILHA -->
+  <div id="telaConfig" class="card oculto">
+    <h2>Qual é a planilha de controle?</h2>
+    <label for="inPlanilha">Cole aqui o link da planilha do Google Sheets</label>
+    <input id="inPlanilha" placeholder="https://docs.google.com/spreadsheets/d/...">
+    <div class="dica">Fica salvo só neste navegador. Em outro computador, você cola uma vez de novo.</div>
+    <button class="btn principal" onclick="salvarConfig()">Salvar e carregar</button>
+  </div>
+
+  <!-- SISTEMA -->
+  <div id="telaSistema" class="oculto">
+    <div class="card">
+      <p id="status" class="status">Carregando...</p>
+      <h2>Novo documento</h2>
+      <label for="selTipo">Tipo de documento</label>
+      <select id="selTipo"><option value="">Carregando...</option></select>
+      <label for="txtTitulo">Título / Assunto</label>
+      <textarea id="txtTitulo" placeholder="Ex.: Remessa de documentação à 1ª RPM"></textarea>
+      <button id="btGerar" class="btn principal" onclick="gerar()">Gerar e registrar</button>
+    </div>
+
+    <div id="cardResultado" class="card resultado">
+      <h2>Documento gerado</h2>
+      <div id="resTipo"></div>
+      <div id="resNumero" class="numero"></div>
+      <div id="resTitulo"></div>
+      <div id="resBotoes"></div>
+      <div id="resErro" class="msg-erro oculto"></div>
+    </div>
+
+    <div class="card">
+      <h2 style="display:flex;justify-content:space-between;align-items:center">
+        Últimos registros na planilha
+        <button class="btn" style="margin:0;padding:6px 10px" onclick="carregarUltimos()">Atualizar</button>
+      </h2>
+      <div id="ultimos" class="status">Carregando...</div>
+    </div>
+  </div>
+</main>
+
+<iframe id="frameImpressao" class="oculto" title="impressão"></iframe>
+
+<script>
+/* =====================================================================
+   CONFIGURAÇÃO — ajuste aqui
+   ===================================================================== */
+const CONFIG = {
+  CLIENT_ID: 'COLE_AQUI_O_ID_DO_CLIENTE.apps.googleusercontent.com',
+  ABA_CONTROLE: 'Controle',   // nome da aba do controle de numeração
+  ABA_MODELOS: 'Modelos',     // aba: Tipo | Link do modelo | Link da pasta de destino
+  LINHA_CABECALHO: 1,
+  // Colunas da aba de controle. Para não preencher uma coluna extra, apague a linha dela.
+  COLUNAS: { tipo: 'A', numero: 'B', titulo: 'C', data: 'D', link_doc: 'E', link_pdf: 'F' },
+  FORMATO_NUMERO: '{n}/{ano}', // como o número aparece no documento (ex.: 015/2026)
+  DIGITOS: 3                   // 3 -> 015 ; 0 -> 15
+};
+/* ===================================================================== */
+
+const SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/documents';
+const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/';
+const DRIVE = 'https://www.googleapis.com/drive/v3/';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+const DOCS = 'https://docs.googleapis.com/v1/documents/';
+const MARCA_RESERVA = 'RESERVANDO...';
+const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+
+let token = null, tokenExp = 0, tokenClient = null, aguardandoToken = null;
+let modelos = [], ultimoPdfUrl = null;
+
+/* ---------- armazenamento (com proteção) ---------- */
+function ler(chave, tipo) { try { return (tipo || localStorage).getItem(chave); } catch (e) { return null; } }
+function gravar(chave, v, tipo) { try { (tipo || localStorage).setItem(chave, v); } catch (e) {} }
+function apagar(chave, tipo) { try { (tipo || localStorage).removeItem(chave); } catch (e) {} }
+
+/* ---------- auxiliares ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const colIdx = l => [...l.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+const colLetra = i => { let s = ''; i++; while (i) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
+const normalizar = s => String(s ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const extrairId = v => { const s = String(v ?? '').trim(); const m = s.match(/[-\w]{25,}/); return m ? m[0] : s; };
+const lerNumero = v => { const m = String(v ?? '').match(/^\s*(\d+)/); return m ? parseInt(m[1], 10) : null; };
+const nomeSeguro = s => s.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 150);
+const aba = n => `'${n.replace(/'/g, "''")}'`;
+const pid = () => ler('planilhaId');
+
+const CI = {};
+Object.entries(CONFIG.COLUNAS).forEach(([k, v]) => { if (v) CI[k] = colIdx(v); });
+const LARGURA = Math.max(...Object.values(CI)) + 1;
+const ULTIMA_COL = colLetra(LARGURA - 1);
+
+function agoraBR() {
+  const p = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false })
+    .formatToParts(new Date()).reduce((o, x) => (o[x.type] = x.value, o), {});
+  return { dia: +p.day, mes: +p.month, ano: +p.year, data: `${p.day}/${p.month}/${p.year}`, dataHora: `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}` };
+}
+function formatarNumero(n, ano) {
+  const num = CONFIG.DIGITOS ? String(n).padStart(CONFIG.DIGITOS, '0') : String(n);
+  return CONFIG.FORMATO_NUMERO.replace('{n}', num).replace('{ano}', ano);
+}
+
+/* ---------- login Google ---------- */
+function iniciarGoogle() {
+  if (!window.google || !google.accounts) { setTimeout(iniciarGoogle, 200); return; }
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CONFIG.CLIENT_ID,
+    scope: SCOPES,
+    callback: resp => {
+      if (resp.error) { aguardandoToken?.rej(new Error(resp.error_description || resp.error)); return; }
+      token = resp.access_token;
+      tokenExp = Date.now() + (resp.expires_in - 120) * 1000;
+      gravar('token', token, sessionStorage); gravar('tokenExp', String(tokenExp), sessionStorage);
+      aguardandoToken?.res(token);
+    },
+    error_callback: err => aguardandoToken?.rej(new Error(err.type === 'popup_closed' ? 'Login cancelado.' : 'Não foi possível abrir o login (verifique se o navegador bloqueou a janela).'))
+  });
+  const t = ler('token', sessionStorage), e = +ler('tokenExp', sessionStorage);
+  if (t && e > Date.now()) { token = t; tokenExp = e; aposLogin(); }
+}
+
+// Deve ser chamada direto do clique do usuário (senão o navegador bloqueia a janela)
+function pedirToken() {
+  return new Promise((res, rej) => { aguardandoToken = { res, rej }; tokenClient.requestAccessToken({ prompt: '' }); });
+}
+async function garantirToken() {
+  if (token && Date.now() < tokenExp) return;
+  await pedirToken();
+}
+
+async function entrar() {
+  $('erroLogin').classList.add('oculto');
+  if (CONFIG.CLIENT_ID.startsWith('COLE_AQUI')) { mostrarErroLogin('Falta colocar o CLIENT_ID no arquivo index.html (veja o LEIA-ME).'); return; }
+  try { await pedirToken(); aposLogin(); }
+  catch (e) { mostrarErroLogin(e.message); }
+}
+function mostrarErroLogin(m) { $('erroLogin').textContent = m; $('erroLogin').classList.remove('oculto'); }
+
+function sair() {
+  if (token && window.google) google.accounts.oauth2.revoke(token, () => {});
+  token = null; tokenExp = 0; apagar('token', sessionStorage); apagar('tokenExp', sessionStorage);
+  ['telaSistema', 'telaConfig', 'btSair', 'btConfig'].forEach(id => $(id).classList.add('oculto'));
+  $('telaLogin').classList.remove('oculto');
+}
+
+function aposLogin() {
+  $('telaLogin').classList.add('oculto');
+  $('btSair').classList.remove('oculto');
+  $('btConfig').classList.remove('oculto');
+  if (!pid()) mostrarConfig(true); else { mostrarConfig(false); carregarTudo(); }
+}
+
+function mostrarConfig(sim) {
+  $('telaConfig').classList.toggle('oculto', !sim);
+  $('telaSistema').classList.toggle('oculto', sim);
+  if (sim) $('inPlanilha').value = pid() ? 'https://docs.google.com/spreadsheets/d/' + pid() : '';
+}
+function salvarConfig() {
+  const id = extrairId($('inPlanilha').value);
+  if (!id || id.length < 25) { alert('Cole o link completo da planilha.'); return; }
+  gravar('planilhaId', id);
+  mostrarConfig(false);
+  carregarTudo();
+}
+
+/* ---------- chamadas às APIs ---------- */
+async function api(url, opts = {}, formato = 'json') {
+  const headers = Object.assign({ Authorization: 'Bearer ' + token }, opts.headers || {});
+  if (typeof opts.body === 'string') headers['Content-Type'] = 'application/json';
+  const r = await fetch(url, { ...opts, headers });
+  if (r.status === 401) { token = null; tokenExp = 0; throw new Error('Sua sessão do Google expirou. Clique de novo no botão para entrar e continuar.'); }
+  if (!r.ok) {
+    let m = 'Erro ' + r.status;
+    try { const j = await r.json(); m = j.error?.message || m; } catch (e) {}
+    if (r.status === 404) m = 'Arquivo, pasta ou planilha não encontrado (confira os links e se sua conta tem acesso). Detalhe: ' + m;
+    if (r.status === 403) m = 'Sem permissão. Confira se a sua conta tem acesso à planilha/modelo/pasta. Detalhe: ' + m;
+    throw new Error(m);
+  }
+  return formato === 'blob' ? r.blob() : r.json();
+}
+const valGet = async rng => (await api(SHEETS + pid() + '/values/' + encodeURIComponent(rng))).values || [];
+const valAppend = (rng, values) => api(SHEETS + pid() + '/values/' + encodeURIComponent(rng) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: JSON.stringify({ values }) });
+const valUpdate = (rng, values) => api(SHEETS + pid() + '/values/' + encodeURIComponent(rng) + '?valueInputOption=RAW', { method: 'PUT', body: JSON.stringify({ values }) });
+const valBatch = data => api(SHEETS + pid() + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) });
+
+async function lerLinhas(ate) {
+  const ini = CONFIG.LINHA_CABECALHO + 1;
+  if (ate !== undefined && ate < ini) return [];
+  const vals = await valGet(`${aba(CONFIG.ABA_CONTROLE)}!A${ini}:${ULTIMA_COL}${ate !== undefined ? ate : ''}`);
+  return vals.map((r, i) => ({ linha: ini + i, v: [...r, ...Array(LARGURA).fill('')].slice(0, LARGURA) }));
+}
+
+/* ---------- carregar dados ---------- */
+async function carregarTudo() {
+  $('status').textContent = 'Carregando tipos e registros da planilha...';
+  try {
+    const vals = await valGet(`${aba(CONFIG.ABA_MODELOS)}!A2:C`);
+    modelos = vals.map(r => ({ tipo: String(r[0] || '').trim(), modeloId: extrairId(r[1]), pastaId: extrairId(r[2]) }))
+                  .filter(m => m.tipo && m.modeloId);
+    $('selTipo').innerHTML = '<option value="">Selecione...</option>' + modelos.map((m, i) => `<option value="${i}">${esc(m.tipo)}</option>`).join('');
+    $('status').textContent = `Conectado à planilha • ${modelos.length} tipo(s) de documento.`;
+    if (!modelos.length) $('status').textContent = `A aba "${CONFIG.ABA_MODELOS}" está vazia ou não existe. Cadastre os tipos nela.`;
+    await carregarUltimos();
+  } catch (e) {
+    $('status').textContent = 'Erro: ' + e.message;
+  }
+}
+
+async function carregarUltimos() {
+  try {
+    const linhas = (await lerLinhas()).slice(-15).reverse();
+    if (!linhas.length) { $('ultimos').textContent = 'Nenhum registro ainda.'; return; }
+    $('ultimos').className = '';
+    $('ultimos').innerHTML = '<table><tr><th>Tipo</th><th>Nº</th><th>Título</th><th></th></tr>' + linhas.map(({ v }) => {
+      const pdf = CI.link_pdf !== undefined && /^https?:/.test(v[CI.link_pdf]) ? `<a href="${esc(v[CI.link_pdf])}" target="_blank" rel="noopener">PDF</a>` : '';
+      return `<tr><td>${esc(v[CI.tipo])}</td><td class="n">${esc(v[CI.numero])}</td><td>${esc(v[CI.titulo])}</td><td>${pdf}</td></tr>`;
+    }).join('') + '</table>';
+  } catch (e) {
+    $('ultimos').textContent = 'Erro ao carregar: ' + e.message;
+  }
+}
+
+/* ---------- 1) reservar o número (grava na planilha antes de tudo) ---------- */
+async function reservarNumero(tipo, titulo, quando) {
+  const nova = Array(LARGURA).fill('');
+  nova[CI.tipo] = tipo;
+  nova[CI.titulo] = titulo;
+  if (CI.data !== undefined) nova[CI.data] = quando.dataHora;
+  if (CI.link_doc !== undefined) nova[CI.link_doc] = MARCA_RESERVA;
+
+  const resp = await valAppend(`${aba(CONFIG.ABA_CONTROLE)}!A${CONFIG.LINHA_CABECALHO}:${ULTIMA_COL}`, [nova]);
+  const linha = parseInt(resp.updates.updatedRange.match(/![A-Z]+(\d+)/)[1], 10);
+
+  // Número = maior número do tipo nas linhas ACIMA + reservas em andamento + 1
+  const alvo = normalizar(tipo);
+  let maior = 0, pendentes = 0;
+  for (const { v } of await lerLinhas(linha - 1)) {
+    if (normalizar(v[CI.tipo]) !== alvo) continue;
+    const n = lerNumero(v[CI.numero]);
+    if (n !== null) maior = Math.max(maior, n);
+    else if (CI.link_doc !== undefined && v[CI.link_doc] === MARCA_RESERVA) pendentes++;
+  }
+  const numero = maior + pendentes + 1;
+  await valUpdate(`${aba(CONFIG.ABA_CONTROLE)}!${colLetra(CI.numero)}${linha}`, [[numero]]);
+  return { linha, numero };
+}
+
+/* ---------- 2) gerar documento a partir do modelo ---------- */
+async function gerarDocumento(modelo, numFmt, titulo, quando) {
+  const nome = nomeSeguro(`${modelo.tipo} nº ${numFmt} - ${titulo}`);
+  const corpo = { name: nome, mimeType: 'application/vnd.google-apps.document' };
+  if (modelo.pastaId) corpo.parents = [modelo.pastaId];
+  const copia = await api(DRIVE + 'files/' + modelo.modeloId + '/copy?supportsAllDrives=true&fields=id,webViewLink,parents',
+                          { method: 'POST', body: JSON.stringify(corpo) });
+
+  const campos = {
+    '{{NUMERO}}': numFmt,
+    '{{ASSUNTO}}': titulo,
+    '{{TITULO}}': titulo,
+    '{{TIPO}}': modelo.tipo,
+    '{{DATA}}': quando.data,
+    '{{DATA_EXTENSO}}': `${quando.dia} de ${MESES[quando.mes - 1]} de ${quando.ano}`
+  };
+  await api(DOCS + copia.id + ':batchUpdate', { method: 'POST', body: JSON.stringify({
+    requests: Object.entries(campos).map(([k, v]) => ({ replaceAllText: { containsText: { text: k, matchCase: true }, replaceText: v } }))
+  }) });
+
+  const pdfBlob = await api(DRIVE + 'files/' + copia.id + '/export?mimeType=application/pdf', {}, 'blob');
+
+  const meta = { name: nome + '.pdf', mimeType: 'application/pdf' };
+  if (copia.parents?.length) meta.parents = copia.parents;
+  const fd = new FormData();
+  fd.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+  fd.append('file', pdfBlob);
+  const pdf = await api(UPLOAD + '?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink', { method: 'POST', body: fd });
+
+  return {
+    nome,
+    docUrl: copia.webViewLink || `https://docs.google.com/document/d/${copia.id}/edit`,
+    pdfUrl: pdf.webViewLink || '',
+    pdfBlob
+  };
+}
+
+/* ---------- fluxo do botão ---------- */
+async function gerar() {
+  const idx = $('selTipo').value, titulo = $('txtTitulo').value.replace(/\s+/g, ' ').trim();
+  if (idx === '' || !titulo) { alert('Escolha o tipo e escreva o título.'); return; }
+  const modelo = modelos[+idx];
+  if (!confirm(`Registrar um novo ${modelo.tipo} na planilha com o título:\n\n"${titulo}"?`)) return;
+
+  const bt = $('btGerar');
+  bt.disabled = true; bt.textContent = 'Registrando e gerando...';
+  $('status').textContent = 'Gravando na planilha...';
+  let reserva = null, quando = agoraBR();
+  try {
+    await garantirToken();
+    reserva = await reservarNumero(modelo.tipo, titulo, quando);
+    const numFmt = formatarNumero(reserva.numero, quando.ano);
+    $('status').textContent = `Número ${numFmt} registrado. Gerando o documento...`;
+    const r = await gerarDocumento(modelo, numFmt, titulo, quando);
+    const dados = [];
+    if (CI.link_doc !== undefined) dados.push({ range: `${aba(CONFIG.ABA_CONTROLE)}!${colLetra(CI.link_doc)}${reserva.linha}`, values: [[r.docUrl]] });
+    if (CI.link_pdf !== undefined) dados.push({ range: `${aba(CONFIG.ABA_CONTROLE)}!${colLetra(CI.link_pdf)}${reserva.linha}`, values: [[r.pdfUrl]] });
+    if (dados.length) await valBatch(dados);
+    mostrarResultado(modelo.tipo, numFmt, titulo, reserva.linha, r, null);
+    $('txtTitulo').value = '';
+    $('status').textContent = 'Pronto.';
+  } catch (e) {
+    if (reserva) {
+      const numFmt = formatarNumero(reserva.numero, quando.ano);
+      try { if (CI.link_doc !== undefined) await valUpdate(`${aba(CONFIG.ABA_CONTROLE)}!${colLetra(CI.link_doc)}${reserva.linha}`, [['ERRO ao gerar: ' + e.message]]); } catch (_) {}
+      mostrarResultado(modelo.tipo, numFmt, titulo, reserva.linha, null, e.message);
+      $('status').textContent = 'Número registrado, mas o documento deu erro.';
+    } else {
+      $('status').textContent = 'Nada foi registrado. Erro: ' + e.message;
+      alert('Nada foi registrado.\n\n' + e.message);
+    }
+  } finally {
+    bt.disabled = false; bt.textContent = 'Gerar e registrar';
+    carregarUltimos();
+  }
+}
+
+function mostrarResultado(tipo, numFmt, titulo, linha, r, erro) {
+  const card = $('cardResultado');
+  card.style.display = 'block';
+  card.classList.toggle('erro', !!erro);
+  $('resTipo').textContent = tipo + ' registrado com o número';
+  $('resNumero').textContent = numFmt;
+  $('resTitulo').textContent = `${titulo} • linha ${linha} da planilha`;
+  if (ultimoPdfUrl) URL.revokeObjectURL(ultimoPdfUrl);
+  ultimoPdfUrl = null;
+  if (r) {
+    ultimoPdfUrl = URL.createObjectURL(r.pdfBlob);
+    $('resBotoes').innerHTML =
+      `<a class="btn" href="${ultimoPdfUrl}" target="_blank" rel="noopener">Abrir PDF</a>` +
+      `<button class="btn" onclick="imprimir()">🖨 Imprimir</button>` +
+      `<a class="btn" href="${ultimoPdfUrl}" download="${esc(r.nome)}.pdf">Baixar PDF</a>` +
+      `<a class="btn" href="${esc(r.docUrl)}" target="_blank" rel="noopener">Editar no Google Docs</a>`;
+    $('resErro').classList.add('oculto');
+  } else {
+    $('resBotoes').innerHTML = '';
+    $('resErro').textContent = 'O NÚMERO FOI REGISTRADO na planilha, mas o documento não foi gerado: ' + erro;
+    $('resErro').classList.remove('oculto');
+  }
+  card.scrollIntoView({ behavior: 'smooth' });
+}
+
+function imprimir() {
+  const f = $('frameImpressao');
+  f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(ultimoPdfUrl, '_blank'); } };
+  f.src = ultimoPdfUrl;
+}
+
+iniciarGoogle();
+</script>
+</body>
+</html>
